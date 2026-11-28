@@ -109,7 +109,6 @@ $("tab-motion").addEventListener("click", () => setPickMode("motion"));
 // ---------- student list ----------
 function renderList() {
   const q = $("search").value.trim().toLowerCase();
-  const onlyCached = $("cached-only")?.checked ?? false;
   const list = $("list");
   list.replaceChildren();
   const selected = pickMode === "model" ? current : (motionSrc ?? current);
@@ -127,7 +126,6 @@ function renderList() {
   for (const m of models) {
     if (q && !m.name.toLowerCase().includes(q) && !title(m).toLowerCase().includes(q)
         && !(window.__baZh && window.__baZh(m.name).toLowerCase().includes(q))) continue;
-    if (onlyCached && !cached.has(m.name)) continue;
     if (m.mergedInto) continue; // same 3D model as another entry; its animations are merged into that one
     if (m.base !== lastBase) {
       lastBase = m.base;
@@ -181,7 +179,7 @@ function renderList() {
     const li = document.createElement("li");
     li.className = "muted";
     li.style.padding = "8px";
-    li.textContent = onlyCached && !q ? "Nothing downloaded yet." : "No matches.";
+    li.textContent = "No matches.";
     list.append(li);
   }
 }
@@ -199,7 +197,6 @@ $("list").addEventListener("click", (e) => {
   else load(current ?? m, m === current ? null : m);
 });
 $("search").addEventListener("input", renderList);
-$("cached-only")?.addEventListener("change", renderList);
 // Sidebar: a slide-over on phones ("open"); on wider screens it can be hidden ("side-hidden", remembered).
 const SIDE_KEY = "ba-viewer-sidebar-hidden";
 function setSidebar(show) {
@@ -1663,7 +1660,7 @@ $("export-btn").addEventListener("click", async () => {
   }
 });
 // ---------- random pick & swap ----------
-// Picks from the students currently listed (so search and "Downloaded only" narrow it down).
+// Picks from the students currently listed (so an active search narrows it down).
 function randomPick() {
   const shown = [...document.querySelectorAll("#list button.item")].map((b) => byName.get(b.dataset.name));
   const all = models.filter((m) => !m.mergedInto);

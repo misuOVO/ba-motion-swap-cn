@@ -32,9 +32,6 @@
     "Motion": "动作",
     "Pick the student to show.": "选择要显示的学生。",
     "Pick a student to load their model.": "选择一名学生来加载模型。",
-    "Models are downloaded from GitHub once and kept in your browser.":
-      "模型已保存在本机，可直接使用。",
-    "Downloaded only": "仅看已下载",
     "Clear downloads": "清除缓存",
     "Save to…": "保存到…",
     "Open this folder": "打开这个文件夹",
