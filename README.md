@@ -14,35 +14,33 @@
 ## 使用
 
 1. 下载 Release 里的 `BA-Motion-Swap-CN.exe`（下载后可以随便改名），放到任意文件夹（例如 `D:\BA`）
-2. 在同一个文件夹里准备模型，两种方式任选：
+2. **双击运行**。第一次打开如果没找到模型，会弹窗问你要不要下载：
 
-   **方式 A：脚本下载（推荐）**
-
-   ```bash
-   python download-models.py
+   ```
+   还没有模型文件。
+   现在自动下载全部 289 个模型吗？
+   大约 1.6 GB，需要联网。可以随时取消，下次打开会接着下。
    ```
 
-   读取 `web/models.json`，把 289 个 `.glb`（约 1.6 GB）下载到 `./models`，走 ghfast.top / gh-proxy 镜像。
-   支持断点续传：已下好的跳过，半截文件先写 `*.part`、校验 `glTF` 头通过才改名。
-   失败了就重跑，已完成的不会重新下。
+   点「是」→ 出现进度条（当前文件 / 速度 / 已下大小），可随时取消；
+   已下好的下次不会重下，半截文件会先写 `*.part`、校验 `glTF` 头通过才改名。
+   下载完成后页面自动刷新，学生列表直接可用。
 
-   **方式 B：整合包（网盘，可选）**
+   不想用内置下载，也可以自己准备 `models\` 文件夹：
 
-   `BA-Models-CN.7z.001` ~ `.004` 四个分卷，合计 1.64 GB。
-   全部下到同一个文件夹 → 右键 `.001` 用 7-Zip / WinRAR 解压 → 得到 `models\` → 放到 exe 旁边。
-   SHA256 见 [`pack/checksums.txt`](pack/checksums.txt)。
+   - **脚本**：`python download-models.py`（同样走镜像，带断点续传）
+   - **网盘整合包**：`BA-Models-CN.7z.001` ~ `.004`，右键 `.001` 用 7-Zip / WinRAR 解压 → 得到 `models\` → 放到 exe 旁边
+     SHA256 见 [`pack/checksums.txt`](pack/checksums.txt)
+   - 或者直接用你自己的 `models`，只要文件名和 `models.json` 对得上
 
-   > 下载地址：<待补充>
-   >
-   > 也可以直接用自己的 `models` 文件夹，只要文件名和 `models.json` 对得上。
-
-3. 双击 exe。
+3. 模型齐了直接双击 exe 就能离线用。
 
 启动参数：
 
 ```
-蔚蓝档案动作互换.exe --lang=cn1            启动语言（cn1 | cn2 | en）
-蔚蓝档案动作互换.exe --export-dir="D:\导出"  自定义导出目录
+蔚蓝档案动作互换.exe --lang=cn1             启动语言（cn1 | cn2 | en）
+蔚蓝档案动作互换.exe --export-dir="D:\导出"   自定义导出目录
+蔚蓝档案动作互换.exe --download-models      跳过询问，直接开始补全模型
 ```
 
 语言也可以在侧栏「选择要显示的学生。」那一行右边的下拉框里切换，会记住。

@@ -28,7 +28,6 @@ static class Program
         {
             Path.Combine(exeDir, "models"),
             Path.GetFullPath(Path.Combine(exeDir, "..", "models")),
-            @"D:\ba-motion-swap\models",
         };
 
         foreach (var c in candidates)

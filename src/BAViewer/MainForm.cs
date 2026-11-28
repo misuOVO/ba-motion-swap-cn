@@ -1,7 +1,8 @@
-using System;
+﻿using System;
 using System.Diagnostics;
 using System.Drawing;
 using System.IO;
+using System.Linq;
 using System.Text;
 using System.Text.Json;
 using System.Threading.Tasks;
@@ -126,12 +127,24 @@ sealed class MainForm : Form
 
             _web.CoreWebView2.Navigate(url);
 
-            if (!Directory.Exists(_modelsDir) || Directory.GetFiles(_modelsDir, "*.glb").Length == 0)
+            var missing = ModelPack.Missing(_modelsDir);
+            var forceDownload = Environment.GetCommandLineArgs()
+                .Any(a => a.Equals("--download-models", StringComparison.OrdinalIgnoreCase));
+
+            if (forceDownload || missing.Count > 0)
             {
-                MessageBox.Show(
-                    "没有找到 models 文件夹。\n\n" +
-                    "请把 models 文件夹放在程序同一个目录下：\n" + _modelsDir,
-                    "蔚蓝档案 动作互换", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                var total = ModelPack.Manifest().Length;
+                var text = missing.Count >= total
+                    ? "还没有模型文件。\n\n现在自动下载全部 " + total +
+                      " 个模型吗？\n大约 1.6 GB，需要联网。可以随时取消，下次打开会接着下。"
+                    : "还缺 " + missing.Count + " 个模型文件。\n\n现在补齐吗？";
+
+                var go = forceDownload || MessageBox.Show(
+                    text, "蔚蓝档案 动作互换",
+                    MessageBoxButtons.YesNo, MessageBoxIcon.Question,
+                    MessageBoxDefaultButton.Button1) == DialogResult.Yes;
+
+                if (go) await DownloadModelsAsync();
             }
         }
         catch (Exception ex)
@@ -146,6 +159,22 @@ sealed class MainForm : Form
                 try { Process.Start(new ProcessStartInfo(url) { UseShellExecute = true }); }
                 catch { }
             }
+        }
+    }
+
+    async Task DownloadModelsAsync()
+    {
+        using var f = new DownloadForm(_modelsDir);
+        f.ShowDialog(this);
+
+        if (f.Succeeded)
+        {
+            try { _web.CoreWebView2.Reload(); } catch { }
+        }
+        else if (!string.IsNullOrEmpty(f.Message))
+        {
+            MessageBox.Show(f.Message, "蔚蓝档案 动作互换",
+                MessageBoxButtons.OK, MessageBoxIcon.Information);
         }
     }
 
