@@ -56,12 +56,11 @@
 
 需要 .NET 8 SDK。
 
-```bash
-cd src/BAViewer
-robocopy ../../web ./web /MIR          # 或手动把 web 复制进来
-dotnet publish -c Release -o ../../dist
+```powershell
+.\build.ps1
 ```
 
+脚本会把 `web/` 同步进工程再 `dotnet publish -c Release -o dist`。
 `web/**` 会被当成 `EmbeddedResource` 打进单文件 exe，所以发布后只有 exe + `models` 两个东西。
 
 ## 已知限制
