@@ -1,0 +1,28 @@
+蔚蓝档案 动作互换 —— 模型整合包
+======================================
+
+共 4 个分卷：BA-Models-CN.7z.001 ~ .004（合计 1.64 GB，289 个 .glb）
+
+【解压】
+1. 四个文件必须全部下载到同一个文件夹（缺一个都解不开）
+2. 用 7-Zip 或 WinRAR 右键点 .001 → 解压到当前文件夹
+   （会自动把 002/003/004 串起来）
+3. 解压得到 models 文件夹，放到 exe 同一个目录：
+
+       蔚蓝档案动作互换.exe
+       models\
+           Airi.glb
+           Akane.glb
+           ...
+
+4. 双击 exe 即可，不需要联网
+
+【校验】
+checksums.txt 是每个分卷的 SHA256。PowerShell 里：
+
+    Get-FileHash BA-Models-CN.7z.001 -Algorithm SHA256
+
+对比一致就说明没传坏。
+
+【版权】
+模型版权归 Nexon Games / Yostar，仅供本地个人使用，请勿二次分发。

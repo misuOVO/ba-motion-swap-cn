@@ -21,3 +21,9 @@ __pycache__/
 # 临时
 app.log
 settings.ini
+
+# 模型整合包（1.6 GB）
+pack/*.7z.*
+pack/*.z*
+pack/*.rar
+

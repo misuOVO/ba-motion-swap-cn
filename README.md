@@ -14,16 +14,27 @@
 ## 使用
 
 1. 下载 Release 里的 `BA-Motion-Swap-CN.exe`（下载后可以随便改名），放到任意文件夹（例如 `D:\BA`）
-2. 在同一个文件夹里准备模型：
+2. 在同一个文件夹里准备模型，两种方式任选：
+
+   **方式 A：脚本下载（推荐）**
 
    ```bash
    python download-models.py
    ```
 
-   脚本会读取 `web/models.json`，把 289 个 `.glb`（约 1.6 GB）下载到 `./models`。
-   支持断点续传：已下好的文件会跳过，半截文件先写 `*.part`、校验通过才改名。
+   读取 `web/models.json`，把 289 个 `.glb`（约 1.6 GB）下载到 `./models`，走 ghfast.top / gh-proxy 镜像。
+   支持断点续传：已下好的跳过，半截文件先写 `*.part`、校验 `glTF` 头通过才改名。
+   失败了就重跑，已完成的不会重新下。
 
-   > 也可以换成你自己已有的 `models` 文件夹，只要文件名和 `models.json` 对得上。
+   **方式 B：整合包（网盘，可选）**
+
+   `BA-Models-CN.7z.001` ~ `.004` 四个分卷，合计 1.64 GB。
+   全部下到同一个文件夹 → 右键 `.001` 用 7-Zip / WinRAR 解压 → 得到 `models\` → 放到 exe 旁边。
+   SHA256 见 [`pack/checksums.txt`](pack/checksums.txt)。
+
+   > 下载地址：<待补充>
+   >
+   > 也可以直接用自己的 `models` 文件夹，只要文件名和 `models.json` 对得上。
 
 3. 双击 exe。
 
