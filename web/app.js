@@ -1,4 +1,4 @@
-import * as THREE from "three";
+﻿import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import {
@@ -13,6 +13,11 @@ import {
 } from "./mx-shaders.js";
 
 const CACHE_NAME = "ba-models-v1";
+
+// 桌面版（exe 内嵌）：模型就在本机 models\ 里，再往 Cache Storage 存一份纯属浪费
+// 空间（最多会翻倍到 3 GB）。所以宿主模式直接不缓存。
+const HOSTED = !!window.chrome?.webview;
+
 const $ = (id) => document.getElementById(id);
 const fmtMB = (b) => `${(b / 1048576).toFixed(b < 10485760 ? 1 : 0)} MB`;
 
@@ -26,9 +31,11 @@ function openCache() {
   return cachePromise;
 }
 async function cacheGet(url) {
+  if (HOSTED) return undefined;
   try { const c = await openCache(); return c ? await c.match(url) : undefined; } catch { return undefined; }
 }
 async function cachePut(url, blob) {
+  if (HOSTED) return;
   try {
     const c = await openCache();
     if (c) await c.put(url, new Response(blob, { headers: { "Content-Type": blob.type || "application/octet-stream" } }));
@@ -38,6 +45,7 @@ async function cacheDelete(url) {
   try { const c = await openCache(); if (c) await c.delete(url); } catch {}
 }
 async function cachedUrls() {
+  if (HOSTED) return [];
   try { const c = await openCache(); return c ? (await c.keys()).map((r) => r.url) : []; } catch { return []; }
 }
 let askedPersist = false;
@@ -74,8 +82,18 @@ const title = (m) => m?.display ?? m?.name; // shown name (a few entries are ren
 const iconUrl = (m) => (m?.icon != null ? `./icons/${m.icon}.webp` : null);
 
 const cached = new Set(); // model names fully downloaded
+const isSaved = (m) => HOSTED || cached.has(m.name);   // 宿主模式下全部视为本地可用
 
 async function refreshCacheState() {
+  if (HOSTED) {
+    // 本地模型不需要缓存计数，也没有值得清的缓存
+    const st = $("storage"), clr = $("clear-all"), del = $("delete-model");
+    if (st) st.hidden = true;
+    if (clr) clr.hidden = true;
+    if (del) del.hidden = true;
+    renderList();
+    return;
+  }
   const urls = new Set(await cachedUrls());
   cached.clear();
   for (const m of models) if (urls.has(modelUrl(m))) cached.add(m.name);
@@ -170,8 +188,8 @@ function renderList() {
       b.append(t);
     }
     const meta = document.createElement("span");
-    meta.className = "meta" + (cached.has(m.name) ? " cached" : "");
-    meta.textContent = cached.has(m.name) ? "saved" : fmtMB(m.size);
+    meta.className = "meta" + (!HOSTED && cached.has(m.name) ? " cached" : "");
+    meta.textContent = !HOSTED && cached.has(m.name) ? "saved" : fmtMB(m.size);
     b.append(meta);
     group.append(b);
   }
@@ -1160,13 +1178,13 @@ async function load(modelEntry, motionEntry, wantAnim) {
   try {
     let newModel = null, newDonor = null;
     if (model?.entry !== modelEntry) {
-      begin(`${cached.has(modelEntry.name) ? "Loading" : "Downloading"} ${title(modelEntry)}…`);
+      begin(`${isSaved(modelEntry) ? "Loading" : "Downloading"} ${title(modelEntry)}…`);
       newModel = makePuppet(await parseModel(modelEntry, signal, progress(title(modelEntry))), modelEntry);
       if (token !== loadToken) return disposePuppet(newModel);
     }
     const keepDonor = motionEntry && swap?.donor.entry === motionEntry;
     if (motionEntry && !keepDonor) {
-      begin(`${cached.has(motionEntry.name) ? "Loading" : "Downloading"} motions from ${title(motionEntry)}…`);
+      begin(`${isSaved(motionEntry) ? "Loading" : "Downloading"} motions from ${title(motionEntry)}…`);
       newDonor = makePuppet(await parseModel(motionEntry, signal, progress(`motions from ${title(motionEntry)}`)), motionEntry);
       if (token !== loadToken) { disposePuppet(newModel); disposePuppet(newDonor); return; }
     }

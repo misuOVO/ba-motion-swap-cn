@@ -1,7 +1,7 @@
 // Export dialog: PNG (still), APNG, GIF, animated WebP and WebM, rendered frame by frame off screen.
 // Loaded on demand by app.js; talks to the viewer only through the `renderer` bridge it is given.
 
-const GIFENC = "https://cdn.jsdelivr.net/npm/gifenc@1.0.3/+esm";
+const GIFENC = "/vendor/gifenc.js";
 const STORE_KEY = "ba-viewer-export";
 
 const FORMATS = [

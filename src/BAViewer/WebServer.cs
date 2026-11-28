@@ -195,7 +195,7 @@ sealed class WebServer : IDisposable
 
         var info = new FileInfo(full);
         var header = BuildHeader(200, "OK", "model/gltf-binary", info.Length,
-            "public, max-age=31536000, immutable");
+            "no-store");
         var hb = Encoding.ASCII.GetBytes(header);
         s.Write(hb, 0, hb.Length);
         if (headOnly) return;
