@@ -1,0 +1,23 @@
+# 构建产物
+dist/
+bin/
+obj/
+*.user
+*.suo
+
+# 打包时由 build.ps1 从 web/ 复制进来的副本
+src/BAViewer/web/
+
+# 模型（体积大 + 版权）
+models/
+*.glb
+*.part
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+
+# 临时
+app.log
+settings.ini

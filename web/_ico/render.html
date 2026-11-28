@@ -1,0 +1,181 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>icon render</title>
+<style>
+  html, body { margin: 0; background: #101a33; }
+  canvas { display: block; width: 1024px; height: 1024px; }
+  #st { position: fixed; left: 0; top: 0; color: #fff; font: 14px monospace; z-index: 9; }
+</style>
+<script type="importmap">
+{ "imports": {
+  "three": "/vendor/three.module.js",
+  "three/addons/": "/vendor/addons/"
+} }
+</script>
+<script type="module">
+import * as THREE from 'three';
+import { GLTFLoader } from '/vendor/addons/loaders/GLTFLoader.js';
+
+const S = 1024;
+
+const renderer = new THREE.WebGLRenderer({
+  antialias: true,
+  alpha: true,
+  preserveDrawingBuffer: true,
+  powerPreference: 'high-performance',
+});
+renderer.setPixelRatio(1);
+renderer.setSize(S, S, false);
+renderer.setClearAlpha(0);
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.toneMapping = THREE.NoToneMapping;
+document.body.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(28, 1, 0.05, 500);
+
+const stEl = document.createElement('div');
+stEl.id = 'st';
+document.body.appendChild(stEl);
+window.log = (m) => { stEl.textContent = String(m); };
+
+const hemi = new THREE.HemisphereLight(0xffffff, 0x8496b8, 2.4);
+scene.add(hemi);
+const key = new THREE.DirectionalLight(0xffffff, 2.3);
+key.position.set(2.2, 4.0, 5.0);
+scene.add(key);
+const fill = new THREE.DirectionalLight(0xbfd8ff, 1.1);
+fill.position.set(-4.5, 1.2, 2.0);
+scene.add(fill);
+const rim = new THREE.DirectionalLight(0x9ec8ff, 2.2);
+rim.position.set(-1.5, 2.5, -5.0);
+scene.add(rim);
+
+let root = null;
+let mixer = null;
+let headBone = null;
+let box = new THREE.Box3();
+let size = new THREE.Vector3();
+let center = new THREE.Vector3();
+
+window.renderState = { ready: false, anims: [] };
+
+function findHead(obj) {
+  let best = null;
+  obj.traverse((o) => {
+    if (!o.isBone) return;
+    const n = o.name.split('|').pop();
+    if (/^head$/i.test(n) || /^(head|Head)$/.test(n)) best = best || o;
+  });
+  if (!best) {
+    obj.traverse((o) => {
+      if (o.isBone && /head/i.test(o.name) && !/hair|halo|eye|face/i.test(o.name)) best = best || o;
+    });
+  }
+  return best;
+}
+
+window.loadModel = async (name) => {
+  const gltf = await new GLTFLoader().loadAsync('/model/' + encodeURIComponent(name));
+  root = gltf.scene;
+  root.traverse((o) => {
+    if (o.isMesh || o.isSkinnedMesh) {
+      o.frustumCulled = false;
+      const mats = Array.isArray(o.material) ? o.material : [o.material];
+      for (const m of mats) {
+        if (!m) continue;
+        m.side = THREE.FrontSide;
+        if (m.map) m.map.anisotropy = 8;
+      }
+    }
+  });
+  scene.add(root);
+  root.updateMatrixWorld(true);
+
+  headBone = findHead(root);
+
+  // bbox from bind-pose geometry (bones don't affect it much for these rigs)
+  box.setFromObject(root);
+  box.getSize(size);
+  box.getCenter(center);
+
+  window._clips = gltf.animations || [];
+  window.renderState = {
+    ready: true,
+    boxMin: box.min.toArray(),
+    boxMax: box.max.toArray(),
+    size: size.toArray(),
+    head: headBone ? headBone.getWorldPosition(new THREE.Vector3()).toArray() : null,
+    anims: gltf.animations.map((a) => a.name),
+  };
+  return window.renderState;
+};
+
+window.frame = (opt = {}) => {
+  const {
+    cyF = 0.88,      // camera target height, as a fraction of model height from the bottom
+    vhF = 0.42,      // visible height, as a fraction of model height
+    yaw = 0,         // degrees, rotate around Y
+    pitch = 0,       // degrees, tilt up/down
+    targetX = 0,     // lateral offset, fraction of model height
+    targetZ = 0,
+  } = opt;
+
+  const H = size.y;
+  const ty = box.min.y + H * cyF;
+  const tx = center.x + H * targetX;
+  const tz = center.z + H * targetZ;
+  const target = new THREE.Vector3(tx, ty, tz);
+
+  const visibleH = H * vhF;
+  const dist = visibleH / 2 / Math.tan((camera.fov * Math.PI / 180) / 2);
+
+  const yr = yaw * Math.PI / 180;
+  const pr = pitch * Math.PI / 180;
+  const dir = new THREE.Vector3(Math.sin(yr) * Math.cos(pr), Math.sin(pr), Math.cos(yr) * Math.cos(pr));
+
+  camera.position.copy(target).addScaledVector(dir, dist);
+  camera.lookAt(target);
+  camera.updateMatrixWorld(true);
+  renderer.render(scene, camera);
+  return { target: target.toArray(), dist, visibleH };
+};
+
+window.playAnim = (name, t = 0) => {
+  if (!root) return 'no model';
+  const clips = window._clips || [];
+  const clip = clips.find((c) => c.name === name);
+  if (!clip) return 'no clip ' + name;
+  if (mixer) mixer.stopAllAction();
+  mixer = new THREE.AnimationMixer(root);
+  const a = mixer.clipAction(clip);
+  a.play();
+  mixer.setTime(t);
+  root.updateMatrixWorld(true);
+  renderer.render(scene, camera);
+  return 'ok';
+};
+
+window.setClips = (clips) => { window._clips = clips; };
+
+window.shot = async (name = 'raw.png') => {
+  renderer.render(scene, camera);
+  const url = renderer.domElement.toDataURL('image/png');
+  await fetch('http://127.0.0.1:8849/save?name=' + encodeURIComponent(name), {
+    method: 'POST',
+    mode: 'no-cors',
+    body: url,
+  }).catch(() => {});
+  return { name, bytes: url.length };
+};
+
+// auto-load from ?m=
+const q = new URLSearchParams(location.search);
+if (q.get('m')) {
+  window.loadModel(q.get('m')).then((st) => {
+    window._clips = [];
+    window.frame({ cyF: 0.88, vhF: 0.45 });
+    window.__loaded = true;
+  }).catch((e) => { window.__err = String(e); });
+}
+</script>
