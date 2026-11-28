@@ -29,8 +29,6 @@
    不想用内置下载，也可以自己准备 `models\` 文件夹：
 
    - **脚本**：`python download-models.py`（同样走镜像，带断点续传）
-   - **网盘整合包**：`BA-Models-CN.7z.001` ~ `.004`，右键 `.001` 用 7-Zip / WinRAR 解压 → 得到 `models\` → 放到 exe 旁边
-     SHA256 见 [`pack/checksums.txt`](pack/checksums.txt)
    - 或者直接用你自己的 `models`，只要文件名和 `models.json` 对得上
 
 3. 模型齐了直接双击 exe 就能离线用。
