@@ -37,14 +37,17 @@ static class ModelPack
         public string Current = "";
     }
 
-    public static (string file, long size)[] Manifest()
+    /// <summary>清单里的一条模型。Base 是它所属的角色（同一角色的多个变体共用）。</summary>
+    public readonly record struct Item(string File, long Size, string Base);
+
+    public static Item[] Manifest()
     {
         using var s = Assembly.GetExecutingAssembly()
             .GetManifestResourceStream("web/models.json");
-        if (s == null) return Array.Empty<(string, long)>();
+        if (s == null) return Array.Empty<Item>();
 
         using var doc = JsonDocument.Parse(s);
-        var list = new List<(string, long)>();
+        var list = new List<Item>();
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
         foreach (var m in doc.RootElement.GetProperty("models").EnumerateArray())
@@ -54,9 +57,20 @@ static class ModelPack
             if (string.IsNullOrWhiteSpace(name) || !seen.Add(name)) continue;
             long size = 0;
             if (m.TryGetProperty("size", out var sz) && sz.TryGetInt64(out var v)) size = v;
-            list.Add((name, size));
+            var baseName = "";
+            if (m.TryGetProperty("base", out var b)) baseName = b.GetString() ?? "";
+            list.Add(new Item(name, size, baseName));
         }
         return list.ToArray();
+    }
+
+    /// <summary>把网页传过来的文件名解析成清单项，保持 models.json 的顺序。</summary>
+    public static Item[] Pick(IEnumerable<string> files)
+    {
+        if (files == null) return Array.Empty<Item>();
+        var want = new HashSet<string>(files, StringComparer.OrdinalIgnoreCase);
+        if (want.Count == 0) return Array.Empty<Item>();
+        return Manifest().Where(i => want.Contains(i.File)).ToArray();
     }
 
     public static bool LooksValid(string path, long expectedSize)
@@ -76,28 +90,38 @@ static class ModelPack
         catch { return false; }
     }
 
-    /// <summary>Models that are still missing or broken.</summary>
-    public static List<(string file, long size)> Missing(string dir)
+    /// <summary>Models that are still missing or broken. scope 为 null 表示全部。</summary>
+    public static List<Item> Missing(string dir, IReadOnlyList<Item> scope = null)
     {
-        var todo = new List<(string, long)>();
-        foreach (var item in Manifest())
+        var todo = new List<Item>();
+        foreach (var item in scope ?? Manifest())
         {
-            if (!LooksValid(Path.Combine(dir, item.file), item.size)) todo.Add(item);
+            if (!LooksValid(Path.Combine(dir, item.File), item.Size)) todo.Add(item);
         }
         return todo;
     }
 
-    public static async Task<List<string>> DownloadMissingAsync(
+    /// <summary>下载全部缺失的模型。</summary>
+    public static Task<List<string>> DownloadMissingAsync(
         string dir, IProgress<Progress> report, CancellationToken ct)
+        => DownloadAsync(dir, null, report, ct);
+
+    /// <summary>
+    /// 下载缺失的模型。scope 为 null 表示全部清单，否则只处理这批（按角色下载用）。
+    /// 返回下载失败的文件名。
+    /// </summary>
+    public static async Task<List<string>> DownloadAsync(
+        string dir, IReadOnlyList<Item> scope,
+        IProgress<Progress> report, CancellationToken ct)
     {
         Directory.CreateDirectory(dir);
 
-        var all = Manifest();
-        var todo = Missing(dir);
+        var all = scope ?? Manifest();
+        var todo = Missing(dir, all);
         var failed = new List<string>();
 
-        var prog = new Progress { Total = all.Length, Done = all.Length - todo.Count };
-        report.Report(prog);
+        var prog = new Progress { Total = all.Count, Done = all.Count - todo.Count };
+        report?.Report(prog);
 
         if (todo.Count == 0) return failed;
 
@@ -106,28 +130,27 @@ static class ModelPack
             "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 " +
             "(KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36");
 
-        var queue = new ConcurrentQueue<(string file, long size)>(todo);
-        var lastErr = new ConcurrentDictionary<string, string>();
+        var queue = new ConcurrentQueue<Item>(todo);
         const int workers = 4;
 
         async Task Worker()
         {
             while (!ct.IsCancellationRequested && queue.TryDequeue(out var item))
             {
-                prog.Current = item.file;
-                report.Report(prog);
+                prog.Current = item.File;
+                report?.Report(prog);
 
-                var got = await FetchOne(http, dir, item.file, item.size, ct);
+                var got = await FetchOne(http, dir, item.File, item.Size, ct);
                 if (got > 0)
                 {
                     Interlocked.Add(ref prog.Bytes, got);
                 }
                 else if (!ct.IsCancellationRequested)
                 {
-                    lock (failed) failed.Add(item.file);
+                    lock (failed) failed.Add(item.File);
                 }
                 Interlocked.Increment(ref prog.Done);
-                report.Report(prog);
+                report?.Report(prog);
             }
         }
 

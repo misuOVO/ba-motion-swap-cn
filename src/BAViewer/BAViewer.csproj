@@ -9,7 +9,7 @@
     <AssemblyName>蔚蓝档案动作互换</AssemblyName>
     <RootNamespace>BAViewer</RootNamespace>
     <ApplicationIcon>app.ico</ApplicationIcon>
-    <Version>1.1.0</Version>
+    <Version>1.2.0</Version>
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
 
     <!-- single self-contained exe -->

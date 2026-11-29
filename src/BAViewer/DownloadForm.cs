@@ -12,6 +12,7 @@ namespace BAViewer;
 sealed class DownloadForm : Form
 {
     readonly string _dir;
+    readonly ModelPack.Item[] _scope;   // null = 全部
     readonly CancellationTokenSource _cts = new();
 
     readonly Label _head = new();
@@ -27,12 +28,13 @@ sealed class DownloadForm : Form
     public bool Succeeded { get; private set; }
     public string Message { get; private set; } = "";
 
-    public DownloadForm(string modelsDir)
+    public DownloadForm(string modelsDir, ModelPack.Item[] scope = null)
     {
         _dir = modelsDir;
+        _scope = scope != null && scope.Length > 0 ? scope : null;
 
         SuspendLayout();
-        Text = "下载模型";
+        Text = _scope == null ? "下载模型" : "下载所选角色";
         StartPosition = FormStartPosition.CenterParent;
         FormBorderStyle = FormBorderStyle.FixedDialog;
         MaximizeBox = false;
@@ -74,7 +76,9 @@ sealed class DownloadForm : Form
             if (_bar.Maximum != p.Total) _bar.Maximum = Math.Max(1, p.Total);
             if (_bar.Value != p.Done) _bar.Value = Math.Min(p.Done, _bar.Maximum);
 
-            _head.Text = $"正在下载模型  {p.Done} / {p.Total}";
+            _head.Text = _scope == null
+                ? $"正在下载模型  {p.Done} / {p.Total}"
+                : $"正在下载所选角色  {p.Done} / {p.Total}";
 
             var now = _clock.Elapsed;
             if (p.Bytes > _lastBytes && now > _lastAt)
@@ -93,7 +97,7 @@ sealed class DownloadForm : Form
 
         try
         {
-            var failed = await ModelPack.DownloadMissingAsync(_dir, progress, _cts.Token);
+            var failed = await ModelPack.DownloadAsync(_dir, _scope, progress, _cts.Token);
 
             if (_cts.IsCancellationRequested)
             {
@@ -111,7 +115,7 @@ sealed class DownloadForm : Form
             else
             {
                 Succeeded = true;
-                Message = "模型已就绪。";
+                Message = _scope == null ? "模型已就绪。" : "所选角色已就绪。";
                 DialogResult = DialogResult.OK;
             }
         }

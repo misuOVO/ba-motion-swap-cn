@@ -1,4 +1,5 @@
 ﻿using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
 using System.IO;
@@ -21,6 +22,11 @@ sealed class MainForm : Form
     readonly string _settingsPath =
         Path.Combine(AppContext.BaseDirectory, "settings.ini");
     string _exportDir = "";
+
+    /// <summary>页面脚本跑起来了（收到了 ba:page-ready）。</summary>
+    bool _pageReady;
+    /// <summary>启动时点了「选角色下载」，等页面准备好再打开面板。</summary>
+    bool _pendingPicker;
 
     public MainForm(WebServer server, string modelsDir)
     {
@@ -125,6 +131,11 @@ sealed class MainForm : Form
             _web.CoreWebView2.WebMessageReceived += OnWebMessage;
             _web.CoreWebView2.NewWindowRequested += OnNewWindow;
 
+            // 桥接层必须在页面脚本之前注入：网页用它判断「宿主模式」，
+            // 也用它的 missingFiles / downloadFiles 来做按角色下载。
+            await _web.CoreWebView2.AddScriptToExecuteOnDocumentCreatedAsync(
+                BridgeScript());
+
             _web.CoreWebView2.Navigate(url);
 
             var missing = ModelPack.Missing(_modelsDir);
@@ -133,18 +144,8 @@ sealed class MainForm : Form
 
             if (forceDownload || missing.Count > 0)
             {
-                var total = ModelPack.Manifest().Length;
-                var text = missing.Count >= total
-                    ? "还没有模型文件。\n\n现在自动下载全部 " + total +
-                      " 个模型吗？\n大约 1.6 GB，需要联网。可以随时取消，下次打开会接着下。"
-                    : "还缺 " + missing.Count + " 个模型文件。\n\n现在补齐吗？";
-
-                var go = forceDownload || MessageBox.Show(
-                    text, "蔚蓝档案 动作互换",
-                    MessageBoxButtons.YesNo, MessageBoxIcon.Question,
-                    MessageBoxDefaultButton.Button1) == DialogResult.Yes;
-
-                if (go) await DownloadModelsAsync();
+                if (forceDownload) await DownloadModelsAsync(null);
+                else AskDownloadChoice(missing);
             }
         }
         catch (Exception ex)
@@ -162,20 +163,140 @@ sealed class MainForm : Form
         }
     }
 
-    async Task DownloadModelsAsync()
+    Task DownloadModelsAsync(ModelPack.Item[] scope)
     {
-        using var f = new DownloadForm(_modelsDir);
-        f.ShowDialog(this);
+        try
+        {
+            using var f = new DownloadForm(_modelsDir, scope);
+            f.ShowDialog(this);
 
-        if (f.Succeeded)
-        {
-            try { _web.CoreWebView2.Reload(); } catch { }
+            // 下完、取消、失败都重新算一次「还差哪些」，让列表的置灰状态跟上
+            PushMissing();
+
+            if (!f.Succeeded && !string.IsNullOrEmpty(f.Message))
+                MessageBox.Show(f.Message, "蔚蓝档案 动作互换",
+                    MessageBoxButtons.OK, MessageBoxIcon.Information);
         }
-        else if (!string.IsNullOrEmpty(f.Message))
+        catch (Exception ex)
         {
-            MessageBox.Show(f.Message, "蔚蓝档案 动作互换",
-                MessageBoxButtons.OK, MessageBoxIcon.Information);
+            MessageBox.Show("下载失败：" + ex.Message, "蔚蓝档案 动作互换",
+                MessageBoxButtons.OK, MessageBoxIcon.Warning);
         }
+        return Task.CompletedTask;
+    }
+
+    /// <summary>启动时的三选一：全部下载 / 选角色下载 / 稍后。</summary>
+    void AskDownloadChoice(List<ModelPack.Item> missing)
+    {
+        var total = ModelPack.Manifest().Length;
+        long bytes = 0;
+        foreach (var it in missing) bytes += Math.Max(it.Size, 0);
+        var mb = Math.Max(1, bytes / 1048576);
+
+        var all = new TaskDialogButton("全部下载");
+        var pick = new TaskDialogButton("选角色下载");
+        var later = new TaskDialogButton("稍后");
+
+        var page = new TaskDialogPage
+        {
+            Caption = "蔚蓝档案 动作互换",
+            Heading = missing.Count >= total
+                ? "还没有模型文件"
+                : "还缺 " + missing.Count + " 个模型文件",
+            Text = "共需 " + missing.Count + " 个模型，约 " + mb + " MB。\n\n" +
+                   "可以全部下载，也可以只挑你要看的角色 —— 一个角色通常只有几 MB。\n" +
+                   "下载完就能完全离线使用，之后不再需要网络。",
+            Icon = TaskDialogIcon.Information,
+            Buttons = { all, pick, later },
+            DefaultButton = all,
+            AllowCancel = true,
+        };
+
+        var r = TaskDialog.ShowDialog(this, page);
+        if (r == all) _ = DownloadModelsAsync(null);
+        else if (r == pick) OpenPicker();
+    }
+
+    // ---------------------------------------------------------- model bridge
+
+    /// <summary>注入到页面里的 BAHost 桥接层。只负责模型下载，不接管导出。</summary>
+    static string BridgeScript() => """
+        (function () {
+          window.__baMissing = window.__baMissing || [];
+          var post = function (m) { try { window.chrome.webview.postMessage(m); } catch (e) {} };
+          window.BAHost = {
+            missingModels: function () { return (window.__baMissing || []).length; },
+            missingFiles: function () { return JSON.stringify(window.__baMissing || []); },
+            downloadModels: function () { post("ba:download-all"); },
+            downloadFiles: function (json) { post("ba:download-files:" + json); },
+            pageReady: function () { post("ba:page-ready"); },
+            toast: function (msg) {
+              try {
+                var d = document.createElement("div");
+                d.textContent = String(msg);
+                d.style.cssText =
+                  "position:fixed;left:50%;bottom:36px;transform:translateX(-50%);" +
+                  "background:rgba(16,24,40,.92);color:#fff;padding:9px 16px;border-radius:10px;" +
+                  "font:13px/1.4 system-ui,'Microsoft YaHei UI',sans-serif;z-index:9999;" +
+                  "box-shadow:0 8px 24px rgba(0,0,0,.28);pointer-events:none;max-width:80vw";
+                (document.body || document.documentElement).appendChild(d);
+                setTimeout(function () { d.remove(); }, 2400);
+              } catch (e) {}
+            }
+          };
+        })();
+        """;
+
+    /// <summary>把最新的「还差哪些模型」推给页面，并让它刷新列表的置灰状态。</summary>
+    void PushMissing()
+    {
+        if (!_pageReady) return;
+        try
+        {
+            var json = JsonSerializer.Serialize(
+                ModelPack.Missing(_modelsDir).Select(m => m.File).ToArray());
+            _ = _web.CoreWebView2.ExecuteScriptAsync(
+                "window.__baMissing=" + json + ";" +
+                "window.dispatchEvent(new Event('ba-models-ready'));");
+        }
+        catch { }
+    }
+
+    /// <summary>打开网页里的「选角色下载」面板；页面还没准备好就先记下来。</summary>
+    void OpenPicker()
+    {
+        if (!_pageReady) { _pendingPicker = true; return; }
+        try
+        {
+            _ = _web.CoreWebView2.ExecuteScriptAsync(
+                "(function(){try{window.__baOpenPicker&&window.__baOpenPicker();}catch(e){}})()");
+        }
+        catch { }
+    }
+
+    void HandleBridgeMessage(string msg)
+    {
+        if (msg == "ba:page-ready")
+        {
+            _pageReady = true;
+            PushMissing();
+            if (_pendingPicker) { _pendingPicker = false; OpenPicker(); }
+            return;
+        }
+
+        if (msg == "ba:download-all") { _ = DownloadModelsAsync(null); return; }
+
+        const string prefix = "ba:download-files:";
+        if (!msg.StartsWith(prefix, StringComparison.Ordinal)) return;
+
+        try
+        {
+            var files = JsonSerializer.Deserialize<string[]>(msg.Substring(prefix.Length));
+            var scope = ModelPack.Pick(files);
+            if (scope.Length == 0) return;
+            _ = DownloadModelsAsync(scope);
+        }
+        catch { }
     }
 
     // ---------------------------------------------------- export folder plumbing
@@ -217,6 +338,12 @@ sealed class MainForm : Form
         try { msg = e.TryGetWebMessageAsString(); }
         catch { return; }
         if (string.IsNullOrEmpty(msg)) return;
+
+        if (msg.StartsWith("ba:", StringComparison.Ordinal))
+        {
+            HandleBridgeMessage(msg);
+            return;
+        }
 
         switch (msg)
         {
