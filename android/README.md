@@ -52,7 +52,16 @@ java -cp out com.misuovo.baviewer.SrvTest ..\web ..\dist\models ..\tmp-save
 - 启动即起本地服务（固定端口 47821，占用则 47822/47823），页面从 `http://127.0.0.1:47821/` 加载。
   固定端口是为了让 `localStorage`（主题、语言、上次选的学生）跨启动保留。
 - 模型读 `Android/data/com.misuovo.baviewer/files/models/`，APK 里只有代码和界面（~3.2 MB）。
-- 首次启动弹窗询问是否下载 289 个模型（1639 MB），可取消、可断点续传。
+- 首次启动弹窗询问是否下载模型，三个选项：**全部下载** / **选角色下载** / 稍后。
+  - 全部下载：`DownloadActivity` 不带 `EXTRA_FILES`，走全量。
+  - 选角色下载：网页里的 `#picker` 面板（`window.__baOpenPicker()`），按 `base` 分组列出 145 个角色、
+    每个角色的体积和「已下载」状态，勾选后把缺的文件名用 JSON 数组交给 `BAHost.downloadFiles(json)`，
+    原生再以 `EXTRA_FILES` 启动 `DownloadActivity`，`ModelPack.pick()` 解析成清单子集，
+    `ModelPack.download(ctx, dir, scope, …)` 只下这批。
+  - `BAHost.missingFiles()` 返回缺的文件名 JSON 数组，页面据此把列表条目置灰、标「未下载」；
+    点这种条目会直接打开选择面板并勾上对应角色。
+  - 页面初始化完会调 `BAHost.pageReady()`，接住「启动弹窗里点了选角色下载」那次请求
+    （那时 JS 可能还没跑起来，原生先记 `pendingPicker`）。
 - 导出：页面把 blob `POST /__save?name=…`，服务端写进系统「下载」目录的 `BA-Motion-Swap/`（Android 10+ 走 MediaStore，无需权限）。
   保存成功后调用 `BAHost.showSaved(path)`，然后按「导出后」设置决定行为（存在 `SharedPreferences` 的 `ba-prefs/export_action`）：
   - `ask`（默认）弹窗：打开文件夹 / 打开文件 / 关闭
@@ -91,9 +100,14 @@ java -cp out com.misuovo.baviewer.SrvTest ..\web ..\dist\models ..\tmp-save
 | WebGL 渲染 | 有画面，连续两帧像素有变化（动画在跑） |
 | 底部控制条 | 396×297，完整落在 412×900 视口内，可滚动 |
 | 导出对话框 | 378×488，居中不溢出 |
-| 注入 `BAHost` 后（模拟 Android） | `storage`/`clear-all`/`save-row`/`delete-model` 全部隐藏；「下载模型（还差 289 个）」出现且能调到原生 |
+| 注入 `BAHost` 后（模拟 Android） | `storage`/`clear-all`/`save-row`/`delete-model` 全部隐藏；「全部下载（还差 N 个）」「选角色下载」出现且能调到原生 |
 | 宿主模式下的缓存 | Cache Storage 条目 0（不重复存模型） |
 | 导出落盘 | `POST /__save` → 200 → 弹出「已保存到 Download/BA-Motion-Swap/Eri - Cafe_Idle.png」，文件是 879×1920 的合法 PNG |
+| 缺模型置灰 | 4 个缺失文件 → 列表 4 个条目带 `.missing`、右侧显示「未下载」 |
+| 点缺模型 | 点 `Airi (Band)` → 直接打开选择面板并勾上「爱理」 |
+| 选择面板分组 | 145 个角色（= `models.json` 里 145 个 `base`），全选合计 1639 MB，与清单总量一致 |
+| 只下缺的 | 勾「爱理」后开始下载 → 只传 `["Airi (Band).glb"]`（`Airi.glb` 已存在，自动跳过） |
+| 中英双语 | 面板标题 / 按钮 / 已下载 / 角色名都跟随 `ba-viewer-lang`（cn1/cn2 用译名，en 用原名） |
 | JS 报错 / 未捕获异常 | 0 |
 
 ## 已知限制

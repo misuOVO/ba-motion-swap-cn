@@ -34,6 +34,11 @@ public class MainActivity extends Activity {
     private int port;
     private final ExecutorService bg = Executors.newSingleThreadExecutor();
 
+    /** 页面脚本是否已经跑起来（pageReady 回调过）。 */
+    private volatile boolean pageReady;
+    /** 启动时用户点了「选角色下载」，等页面准备好再打开面板。 */
+    private volatile boolean pendingPicker;
+
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
@@ -130,6 +135,44 @@ public class MainActivity extends Activity {
             } catch (Exception e) {
                 return 0;
             }
+        }
+
+        /** 还没下完的模型文件名，JSON 数组。页面用它把列表里缺的条目置灰。 */
+        @JavascriptInterface
+        public String missingFiles() {
+            try {
+                List<ModelPack.Item> miss =
+                        ModelPack.missing(MainActivity.this, ModelPack.dir(MainActivity.this));
+                org.json.JSONArray arr = new org.json.JSONArray();
+                for (ModelPack.Item it : miss) arr.put(it.file);
+                return arr.toString();
+            } catch (Exception e) {
+                return "[]";
+            }
+        }
+
+        /** 只下载指定的一批文件（按角色下载）。参数是 JSON 数组字符串。 */
+        @JavascriptInterface
+        public void downloadFiles(final String json) {
+            runOnUiThread(() -> MainActivity.this.startDownload(json));
+        }
+
+        /** 页面准备好之后回调，用来接住「启动时点了选角色下载」那次请求。 */
+        @JavascriptInterface
+        public void pageReady() {
+            runOnUiThread(() -> {
+                pageReady = true;
+                if (pendingPicker) {
+                    pendingPicker = false;
+                    openPicker();
+                }
+            });
+        }
+
+        /** 打开「选角色下载」面板。 */
+        @JavascriptInterface
+        public void openPicker() {
+            runOnUiThread(MainActivity.this::requestPicker);
         }
 
         /** 导出成功后由网页调用。 */
@@ -354,19 +397,56 @@ public class MainActivity extends Activity {
             runOnUiThread(() -> new AlertDialog.Builder(this)
                     .setTitle("下载模型")
                     .setMessage("还差 " + count + " 个模型，约 " + mb + " MB。\n\n"
+                            + "可以全部下载，也可以只挑你要看的角色。\n"
                             + "下载完就能完全离线使用，之后不再需要网络。")
-                    .setPositiveButton("开始下载", (d, w2) ->
-                            startActivityForResult(new Intent(this, DownloadActivity.class), REQ_DOWNLOAD))
+                    .setPositiveButton("全部下载", (d, w2) -> startFullDownload())
+                    .setNeutralButton("选角色下载", (d, w2) -> requestPicker())
                     .setNegativeButton("稍后", null)
                     .show());
         });
     }
 
+    private void startFullDownload() {
+        startActivityForResult(new Intent(this, DownloadActivity.class), REQ_DOWNLOAD);
+    }
+
+    /** 页面把选中的文件名用 JSON 数组传过来，只下这些。 */
+    private void startDownload(String json) {
+        String[] files;
+        try {
+            org.json.JSONArray arr = new org.json.JSONArray(json);
+            if (arr.length() == 0) return;
+            files = new String[arr.length()];
+            for (int i = 0; i < arr.length(); i++) files[i] = arr.getString(i);
+        } catch (Exception e) {
+            Log.w(TAG, "downloadFiles: bad json", e);
+            return;
+        }
+        Intent i = new Intent(this, DownloadActivity.class);
+        i.putExtra(DownloadActivity.EXTRA_FILES, files);
+        startActivityForResult(i, REQ_DOWNLOAD);
+    }
+
+    /** 打开网页里的「选角色下载」面板；页面还没准备好就先记下来。 */
+    private void requestPicker() {
+        if (!pageReady) {
+            pendingPicker = true;
+            return;
+        }
+        openPicker();
+    }
+
+    private void openPicker() {
+        web.evaluateJavascript(
+                "(function(){try{return !!(window.__baOpenPicker && window.__baOpenPicker());}"
+                        + "catch(e){return false}})()", null);
+    }
+
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
-        if (requestCode == REQ_DOWNLOAD && resultCode == RESULT_OK) {
-            // 模型补齐了，页面本身不用刷新（列表和模型名都在 assets 里）
+        if (requestCode == REQ_DOWNLOAD) {
+            // 不管下完还是取消，都让页面重新取一次「还差哪些」，把置灰的条目刷新掉
             web.evaluateJavascript(
                     "window.dispatchEvent(new Event('ba-models-ready'))", null);
         }

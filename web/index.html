@@ -47,6 +47,7 @@
       </div>
       <button id="clear-all" class="btn subtle">Clear downloads</button>
       <button id="get-models" class="btn subtle" data-i18n-skip hidden></button>
+      <button id="pick-models" class="btn subtle" data-i18n-skip hidden>选角色下载</button>
       <button id="export-prefs" class="btn subtle" data-i18n-skip hidden>导出后…</button>
     </footer>
   </aside>
@@ -195,6 +196,25 @@
   </main>
 </div>
 <dialog id="export-dialog" aria-labelledby="export-title"></dialog>
+
+<!-- 手机端：按角色挑要下载的模型 -->
+<div id="picker" class="picker" hidden>
+  <div class="picker-box" role="dialog" aria-modal="true" aria-labelledby="picker-title">
+    <header class="picker-head">
+      <h2 id="picker-title">选择要下载的角色</h2>
+      <button type="button" class="icon-btn" id="picker-close" aria-label="关闭">✕</button>
+    </header>
+    <div class="picker-tools">
+      <button type="button" class="btn small subtle" id="picker-all">全选</button>
+      <button type="button" class="btn small subtle" id="picker-none">清空</button>
+      <span id="picker-sum" class="picker-sum"></span>
+    </div>
+    <ul id="picker-list" class="picker-list"></ul>
+    <footer class="picker-foot">
+      <button type="button" class="btn" id="picker-start">开始下载</button>
+    </footer>
+  </div>
+</div>
 <dialog id="shortcuts-dialog" aria-labelledby="shortcuts-title">
   <div class="shortcuts-body">
     <header class="export-head">

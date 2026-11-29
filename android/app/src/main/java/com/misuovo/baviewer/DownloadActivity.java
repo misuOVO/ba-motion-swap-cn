@@ -20,12 +20,16 @@ import java.util.concurrent.atomic.AtomicBoolean;
 
 /** 原生下载进度页：进度条 + 速度 + 取消。 */
 public class DownloadActivity extends Activity implements ModelPack.Listener {
+    /** 只下载这些文件（按角色下载）。不传就是下载全部。 */
+    static final String EXTRA_FILES = "ba.download.files";
+
     private ProgressBar bar;
     private TextView title, sub, speed;
     private Button cancelBtn;
 
     private final AtomicBoolean cancel = new AtomicBoolean(false);
     private volatile boolean finished = false;
+    private boolean partial = false;
 
     private long startedAt = 0;
     private long lastBytes = 0;
@@ -36,6 +40,9 @@ public class DownloadActivity extends Activity implements ModelPack.Listener {
         super.onCreate(state);
         getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
 
+        String[] only = getIntent().getStringArrayExtra(EXTRA_FILES);
+        partial = only != null && only.length > 0;
+
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setBackgroundColor(Color.parseColor("#f4f6f9"));
@@ -43,7 +50,7 @@ public class DownloadActivity extends Activity implements ModelPack.Listener {
         root.setPadding(pad, dp(48), pad, pad);
 
         title = new TextView(this);
-        title.setText("正在下载模型");
+        title.setText(partial ? "正在下载所选角色" : "正在下载模型");
         title.setTextSize(20f);
         title.setTypeface(Typeface.DEFAULT_BOLD);
         title.setTextColor(Color.parseColor("#1c2430"));
@@ -88,11 +95,21 @@ public class DownloadActivity extends Activity implements ModelPack.Listener {
     private void start() {
         new Thread(() -> {
             File dir = ModelPack.dir(this);
-            List<String> failed = ModelPack.download(this, dir, this, cancel);
+            List<ModelPack.Item> scope = null;
+            if (partial) {
+                String[] only = getIntent().getStringArrayExtra(EXTRA_FILES);
+                try {
+                    scope = ModelPack.pick(this, java.util.Arrays.asList(only));
+                } catch (Exception e) {
+                    scope = null;   // 清单读不出来就退回全量，不至于什么都不下
+                }
+            }
+            List<String> failed = ModelPack.download(this, dir, scope, this, cancel);
             finished = true;
 
             final boolean cancelled = cancel.get();
             final int bad = failed.size();
+            final boolean wasPartial = partial;
             runOnUiThread(() -> {
                 if (cancelled) {
                     setResult(RESULT_CANCELED);
@@ -104,7 +121,9 @@ public class DownloadActivity extends Activity implements ModelPack.Listener {
                             Toast.LENGTH_LONG).show();
                 } else {
                     setResult(RESULT_OK);
-                    Toast.makeText(this, "全部模型下载完成，现在可以断网使用", Toast.LENGTH_LONG).show();
+                    Toast.makeText(this,
+                            wasPartial ? "所选角色下载完成，现在可以断网查看" : "全部模型下载完成，现在可以断网使用",
+                            Toast.LENGTH_LONG).show();
                 }
                 finish();
             });

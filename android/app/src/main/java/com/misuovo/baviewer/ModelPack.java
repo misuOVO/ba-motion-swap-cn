@@ -50,10 +50,16 @@ final class ModelPack {
     static final class Item {
         final String file;
         final long size;
+        final String base;
 
         Item(String file, long size) {
+            this(file, size, "");
+        }
+
+        Item(String file, long size, String base) {
             this.file = file;
             this.size = size;
+            this.base = base;
         }
     }
 
@@ -91,7 +97,7 @@ final class ModelPack {
             if (!o.has("file")) continue;
             String name = o.optString("file", null);
             if (name == null || name.isEmpty() || !seen.add(name)) continue;
-            list.add(new Item(name, o.optLong("size", 0)));
+            list.add(new Item(name, o.optLong("size", 0), o.optString("base", "")));
         }
         cache = list;
         return list;
@@ -125,21 +131,40 @@ final class ModelPack {
         return sum;
     }
 
-    /** 返回下载失败的模型名。cancel 置位后尽快退出。 */
+    /** 把文件名列表解析成清单项，保持 models.json 的顺序。 */
+    static List<Item> pick(Context ctx, java.util.Collection<String> files) throws Exception {
+        if (files == null || files.isEmpty()) return Collections.emptyList();
+        java.util.Set<String> want = new java.util.HashSet<>(files);
+        List<Item> out = new ArrayList<>();
+        for (Item it : manifest(ctx)) if (want.contains(it.file)) out.add(it);
+        return out;
+    }
+
+    /** 下载全部模型。返回下载失败的模型名。 */
     static List<String> download(Context ctx, File dir, Listener listener, AtomicBoolean cancel) {
+        return download(ctx, dir, null, listener, cancel);
+    }
+
+    /**
+     * 下载指定的一批模型（按角色下载用）。scope 为 null 表示全部。
+     * 返回下载失败的模型名。cancel 置位后尽快退出。
+     */
+    static List<String> download(Context ctx, File dir, List<Item> scope,
+                                 Listener listener, AtomicBoolean cancel) {
         List<Item> all;
         try {
             all = manifest(ctx);
         } catch (Exception e) {
             return Collections.singletonList("<manifest>");
         }
+        if (scope == null) scope = all;
 
         List<Item> todo = new ArrayList<>();
-        for (Item it : all) {
+        for (Item it : scope) {
             if (!looksValid(new File(dir, it.file), it.size)) todo.add(it);
         }
 
-        final int total = all.size();
+        final int total = scope.size();
         final AtomicInteger done = new AtomicInteger(total - todo.size());
         final AtomicLong bytes = new AtomicLong(0);
         final List<String> failed = Collections.synchronizedList(new ArrayList<>());

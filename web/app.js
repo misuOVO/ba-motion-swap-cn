@@ -85,6 +85,19 @@ const iconUrl = (m) => (m?.icon != null ? `./icons/${m.icon}.webp` : null);
 const cached = new Set(); // model names fully downloaded
 const isSaved = (m) => HOSTED || cached.has(m.name);   // 宿主模式下全部视为本地可用
 
+// 手机端：还没下载的 .glb 文件名（来自原生）。missingKnown=false 表示拿不到（比如桌面版）。
+const missingFiles = new Set();
+let missingKnown = false;
+
+/** 列表里「未下载」那个角标的文字。 */
+function missLabel() {
+  try {
+    return localStorage.getItem("ba-viewer-lang") === "en" ? "missing" : "未下载";
+  } catch {
+    return "未下载";
+  }
+}
+
 async function refreshCacheState() {
   if (HOSTED) {
     // 本地模型不需要缓存计数，也没有值得清的缓存
@@ -157,7 +170,8 @@ function renderList() {
       list.append(group);
     }
     const b = document.createElement("button");
-    b.className = "item" + (m === current ? " is-model" : "");
+    const miss = missingKnown && missingFiles.has(m.file);
+    b.className = "item" + (m === current ? " is-model" : "") + (miss ? " missing" : "");
     b.setAttribute("role", "option");
     b.setAttribute("aria-selected", String(selected === m && !(pickMode === "motion" && !motionSrc)));
     b.dataset.name = m.name;
@@ -189,8 +203,10 @@ function renderList() {
       b.append(t);
     }
     const meta = document.createElement("span");
-    meta.className = "meta" + (!HOSTED && cached.has(m.name) ? " cached" : "");
-    meta.textContent = !HOSTED && cached.has(m.name) ? "saved" : fmtMB(m.size);
+    meta.className = "meta" + (miss ? " miss" : (!HOSTED && cached.has(m.name) ? " cached" : ""));
+    meta.textContent = miss
+      ? missLabel()
+      : (!HOSTED && cached.has(m.name) ? "saved" : fmtMB(m.size));
     b.append(meta);
     group.append(b);
   }
@@ -211,6 +227,12 @@ $("list").addEventListener("click", (e) => {
   const b = e.target.closest("button.item");
   if (!b) return;
   const m = byName.get(b.dataset.name);
+  // 手机上这个模型还没下载：不报错，直接把「按角色下载」面板打开并勾上它
+  if (missingKnown && missingFiles.has(m.file)) {
+    $("sidebar").classList.remove("open");
+    openPicker(m.base);
+    return;
+  }
   $("sidebar").classList.remove("open");
   if (pickMode === "model") load(m, motionSrc);
   else load(current ?? m, m === current ? null : m);
@@ -1825,30 +1847,252 @@ $("clear-all").addEventListener("click", async () => {
   });
 })();
 
-// ---------- 手机端：模型没下完时给一个重新下载的入口 ----------
-(() => {
-  const btn = $("get-models");
-  if (!btn || !window.BAHost || !window.BAHost.downloadModels) return;
+// ---------- 手机端：按角色下载 / 缺模型置灰 ----------
 
-  const sync = () => {
-    let missing = 0;
-    try { missing = window.BAHost.missingModels() | 0; } catch { missing = 0; }
-    if (missing > 0) {
-      btn.textContent = `下载模型（还差 ${missing} 个）`;
-      btn.hidden = false;
-    } else {
-      btn.hidden = true;
+/** 按 base 分组：一个「角色」包含它的所有变体文件。 */
+function baGroups() {
+  const map = new Map();
+  for (const m of models) {
+    let g = map.get(m.base);
+    if (!g) {
+      g = { base: m.base, files: [], bytes: 0, missing: 0, first: m };
+      map.set(m.base, g);
     }
-  };
+    g.files.push(m.file);
+    g.bytes += m.size || 0;
+    if (missingKnown && missingFiles.has(m.file)) g.missing++;
+  }
+  return [...map.values()];
+}
 
-  sync();
-  btn.addEventListener("click", () => {
-    try { window.BAHost.downloadModels(); } catch {}
+function baBytes(files) {
+  const want = new Set(files);
+  let s = 0;
+  for (const m of models) if (want.has(m.file)) s += m.size || 0;
+  return s;
+}
+
+async function refreshMissing() {
+  if (!window.BAHost || !window.BAHost.missingFiles) return;
+  try {
+    const arr = JSON.parse(String(window.BAHost.missingFiles() || "[]"));
+    missingFiles.clear();
+    for (const f of arr) missingFiles.add(f);
+    missingKnown = true;
+  } catch {
+    missingFiles.clear();
+  }
+  renderList();
+  syncModelButtons();
+}
+
+// ---------------------------------------------------------------- picker
+
+const pickSel = new Set();
+
+// 面板文案（跟随页面语言；中文用 cn1/cn2，英文用 en）
+const PICK_TXT = {
+  cn: {
+    title: "选择要下载的角色", all: "全选", none: "清空", start: "开始下载",
+    done: "已下载", nothing: "还没选",
+    picked: (n, mb) => `已选 ${n} 个角色 · ${mb}`,
+    count: (n, mb) => `${n} 个 · ${mb}`,
+    allDone: "所选角色都已经下载好了",
+    fullBtn: (n) => `全部下载（还差 ${n} 个）`,
+    pickBtn: "选角色下载",
+  },
+  en: {
+    title: "Choose characters to download", all: "Select all", none: "Clear", start: "Download",
+    done: "Downloaded", nothing: "Nothing selected",
+    picked: (n, mb) => `${n} selected · ${mb}`,
+    count: (n, mb) => `${n} files · ${mb}`,
+    allDone: "Everything you selected is already downloaded",
+    fullBtn: (n) => `Download all (${n} left)`,
+    pickBtn: "Pick characters",
+  },
+};
+
+function pickerTxt() {
+  let lang = "cn1";
+  try { lang = localStorage.getItem("ba-viewer-lang") || "cn1"; } catch {}
+  return lang === "en" ? PICK_TXT.en : PICK_TXT.cn;
+}
+
+/** 角色显示名：优先用 i18n 的中文译名，英文模式下用原名。 */
+function baseName(base, fallbackModel) {
+  const t = pickerTxt();
+  if (t === PICK_TXT.en) return base;
+  let zh = "";
+  try { zh = window.__baZh ? window.__baZh(base) : ""; } catch {}
+  return zh || title(fallbackModel) || base;
+}
+
+function renderPicker() {
+  const ul = $("picker-list");
+  if (!ul) return;
+  const t = pickerTxt();
+
+  const box = $("picker");
+  if (box) {
+    const h = $("picker-title");
+    if (h) h.textContent = t.title;
+    $("picker-all").textContent = t.all;
+    $("picker-none").textContent = t.none;
+    $("picker-start").textContent = t.start;
+  }
+
+  ul.replaceChildren();
+  for (const g of baGroups()) {
+    const li = document.createElement("li");
+    const b = document.createElement("button");
+    b.type = "button";
+    b.dataset.base = g.base;
+    const on = pickSel.has(g.base);
+    const done = missingKnown && g.missing === 0;
+    b.className = (on ? "on" : "") + (done ? " done" : "");
+
+    const tick = document.createElement("span");
+    tick.className = "tick";
+    tick.textContent = "✓";
+
+    const name = document.createElement("span");
+    name.className = "label";
+    name.textContent = baseName(g.base, g.first);
+
+    const sub = document.createElement("span");
+    sub.className = "sub";
+    sub.textContent = done
+      ? t.done
+      : (g.files.length > 1 ? t.count(g.files.length, fmtMB(g.bytes)) : fmtMB(g.bytes));
+
+    b.append(tick, name, sub);
+    li.append(b);
+    ul.append(li);
+  }
+  updatePickerSum();
+}
+
+function updatePickerSum() {
+  const sum = $("picker-sum"), start = $("picker-start");
+  if (!sum || !start) return;
+  const t = pickerTxt();
+  let n = 0, bytes = 0;
+  for (const g of baGroups()) {
+    if (!pickSel.has(g.base)) continue;
+    n++;
+    bytes += g.bytes;
+  }
+  sum.textContent = n ? t.picked(n, fmtMB(bytes)) : t.nothing;
+  start.disabled = n === 0;
+}
+
+function openPicker(preselectBase) {
+  if (!window.BAHost || !window.BAHost.downloadFiles) return false;
+  const box = $("picker");
+  if (!box) return false;
+  pickSel.clear();
+  if (preselectBase) pickSel.add(preselectBase);
+  renderPicker();
+  box.hidden = false;
+  const list = $("picker-list");
+  if (preselectBase && list) {
+    const hit = list.querySelector(`button[data-base="${CSS.escape(preselectBase)}"]`);
+    if (hit) hit.scrollIntoView({ block: "center" });
+  }
+  return true;
+}
+
+function closePicker() {
+  const box = $("picker");
+  if (box) box.hidden = true;
+}
+
+// 原生侧（MainActivity.openPicker）调这个
+window.__baOpenPicker = (base) => openPicker(base || null);
+
+if ($("picker")) {
+  $("picker-close").addEventListener("click", closePicker);
+  $("picker").addEventListener("click", (e) => { if (e.target.id === "picker") closePicker(); });
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && !$("picker").hidden) closePicker();
   });
 
-  // 下载页下完回来会派发这个事件，顺手把按钮收掉
-  window.addEventListener("ba-models-ready", sync);
-})();
+  $("picker-list").addEventListener("click", (e) => {
+    const b = e.target.closest("button[data-base]");
+    if (!b) return;
+    const base = b.dataset.base;
+    if (pickSel.has(base)) pickSel.delete(base);
+    else pickSel.add(base);
+    b.classList.toggle("on", pickSel.has(base));
+    updatePickerSum();
+  });
+
+  $("picker-all").addEventListener("click", () => {
+    for (const g of baGroups()) pickSel.add(g.base);
+    renderPicker();
+  });
+  $("picker-none").addEventListener("click", () => {
+    pickSel.clear();
+    renderPicker();
+  });
+
+  $("picker-start").addEventListener("click", () => {
+    const all = [];
+    for (const g of baGroups()) {
+      if (pickSel.has(g.base)) all.push(...g.files);
+    }
+    // 只下还没下过的，避免重复占带宽
+    const need = missingKnown ? all.filter((f) => missingFiles.has(f)) : all;
+    if (!need.length) {
+      window.BAHost?.toast?.(pickerTxt().allDone);
+      return;
+    }
+    try {
+      window.BAHost.downloadFiles(JSON.stringify(need));
+    } catch (err) {
+      window.BAHost?.toast?.(`下载失败：${err.message}`);
+      return;
+    }
+    closePicker();
+  });
+}
+
+// 侧栏的「下载模型 / 选角色下载」两个入口
+function syncModelButtons() {
+  const full = $("get-models"), pick = $("pick-models");
+  if (!full || !pick) return;
+  if (!window.BAHost || !window.BAHost.downloadModels) return;
+
+  let missing = 0;
+  try { missing = window.BAHost.missingModels() | 0; } catch { missing = 0; }
+
+  const t = pickerTxt();
+  if (missing > 0) {
+    full.textContent = t.fullBtn(missing);
+    full.hidden = false;
+    pick.textContent = t.pickBtn;
+    pick.hidden = !(window.BAHost && window.BAHost.downloadFiles);
+  } else {
+    full.hidden = true;
+    pick.hidden = true;
+  }
+}
+
+if ($("get-models") && window.BAHost && window.BAHost.downloadModels) {
+  $("get-models").addEventListener("click", () => {
+    try { window.BAHost.downloadModels(); } catch {}
+  });
+}
+
+if ($("pick-models") && window.BAHost && window.BAHost.downloadFiles) {
+  $("pick-models").addEventListener("click", () => {
+    $("sidebar").classList.remove("open");
+    openPicker();
+  });
+}
+
+// 下载页回来后原生会派发 ba-models-ready
+window.addEventListener("ba-models-ready", refreshMissing);
 
 // ---------- 手机端：导出后做什么（每次询问 / 自动打开 / 不跳转） ----------
 (() => {
@@ -1909,6 +2153,13 @@ renderer.setAnimationLoop(() => {
 
 await refreshCacheState();
 fromHash();
+
+// 手机端：拿一次「还差哪些模型」，把列表里缺的条目置灰
+if (window.BAHost && window.BAHost.missingFiles) {
+  refreshMissing();
+  // 页面脚本跑完了，告诉原生可以接「选角色下载」的请求了
+  try { window.BAHost.pageReady?.(); } catch {}
+}
 
 
 
