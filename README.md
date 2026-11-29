@@ -1,17 +1,28 @@
 # 蔚蓝档案 动作互换（离线中文版）
 
-把 [kotonbu/ba-motion-swap](https://github.com/kotonbu/ba-motion-swap) 这个 Web 版模型查看器，打包成一个**纯离线、单文件**的 Windows 桌面程序：
+把 [kotonbu/ba-motion-swap](https://github.com/kotonbu/ba-motion-swap) 这个 Web 版模型查看器，打包成**纯离线**的桌面 / 手机程序：
+
+**Windows**（单文件 exe）
 
 - 独立窗口（WebView2），没有浏览器地址栏
 - 全部资源内置在 exe 里，`web/**` 以嵌入资源方式打进单文件
 - 模型放在 exe 同目录的 `models\`，由本地 loopback HTTP 服务提供，**不联网**
+
+**Android**（APK）
+
+- 同一个 WebView 页面 + 内置本地服务，`web/**` 打进 `assets`
+- 程序本体只有 3.2 MB，模型首次运行时用内置下载器拉取，之后完全离线
+
+两边共同：
+
 - 三套语言：`简体中文1`（SchaleDB 译名，只有名）/ `简体中文2`（biligame 维基译名，带姓）/ `English`
 - 导出 PNG / APNG / GIF / WebP / WebM
-- 可选的自定义导出目录
+
+> 两个平台是**独立的版本线**：Windows 目前 1.1.0，Android 目前 1.0.0，各自单独发版，版本号不互相对齐。
 
 ![截图](docs/screenshot.png)
 
-## 使用
+## 使用（Windows）
 
 1. 下载 Release 里的 `BA-Motion-Swap-CN.exe`（下载后可以随便改名），放到任意文件夹（例如 `D:\BA`）
 2. **双击运行**。第一次打开如果没找到模型，会弹窗问你要不要下载：
@@ -59,6 +70,26 @@
 | `N` | 随机学生（按当前页签） |
 | `/` | 搜索学生 |
 
+## 使用（Android）
+
+1. 下载 Release 里的 `BA-Motion-Swap-CN-1.0.0.apk`，传到手机（微信 / QQ / 数据线 / 网盘都行）。
+2. 点开安装。系统提示「禁止安装未知来源应用」时去允许一次。
+3. 首次启动会问「还差 289 个模型，约 1639 MB，要现在下载吗？」，点「开始下载」。
+   请连 Wi-Fi，进度页显示进度 / 速度 / 已用时间，可随时取消，下次从断点继续。
+4. 下完就能断网用。当时点了「稍后」的话，侧栏底部有「下载模型（还差 N 个）」按钮可以重来。
+
+手机端的差别：
+
+- 没有键盘，快捷键都用不了，功能都在按钮上。
+- 导出后默认弹窗问「打开文件夹 / 打开文件 / 关闭」。侧栏底部「导出后：…」可以改成
+  每次询问 / 自动打开文件夹 / 自动打开文件 / 不跳转。打开时会列出所有能处理的应用
+  （系统文件管理、MT 管理器、相册等）让你选。
+- 导出文件落在系统「下载」目录的 `BA-Motion-Swap/`；Android 10+ 走 MediaStore，不需要存储权限。
+- 模型存在 `Android/data/com.misuovo.baviewer/files/models/`，卸载 App 会一起删掉。
+- 白屏的话先更新系统的「Android System WebView」（需要 Chromium 89+，2021 年后的机器基本都满足）。
+
+架构说明和自测方法见 [`android/README.md`](android/README.md)。
+
 ## 自己编译
 
 需要 .NET 8 SDK。
@@ -70,11 +101,27 @@
 脚本会把 `web/` 同步进工程再 `dotnet publish -c Release -o dist`。
 `web/**` 会被当成 `EmbeddedResource` 打进单文件 exe，所以发布后只有 exe + `models` 两个东西。
 
+### Android
+
+需要 JDK 17、Android SDK（platform 34 + build-tools 34.0.0）、Gradle 8.7。
+
+```powershell
+cd android
+powershell -ExecutionPolicy Bypass -File .\build-apk.ps1 -Release
+# 产物：app\build\outputs\apk\release\app-release.apk
+```
+
+脚本会把 `web/` 同步进 `app/src/main/assets/web/`（跳过开发用的 `_ico/`），
+写 `local.properties`，再调 Gradle。签名走 `android/keystore.properties`（含密码，不入库）。
+
 ## 已知限制
 
 - GIF + 透明背景一定闪烁：GIF 每帧只有 1 位透明度，又要 `dispose:2` 清屏。要透明就换 WebM（真 alpha）或用不透明背景。
 - 模型名（`models.json` 里的键）不能改：路由、`data-name`、hash 深链都依赖英文原名。中文只做显示层替换。
 - 动画名来自 GLB 内部（如 `Cafe_Idle`），不翻译。
+- Android 端需要 `WebView` 支持 import map / `?.` / `:has()`，也就是 Chromium 89+（2021 年后）。老机器请先更新「Android System WebView」。
+- Android 端「打开文件夹」定位到子目录依赖各家文件管理器对 `resource/folder` / `inode/directory` 的支持，
+  不支持时会退回系统「下载」总列表，或者只提示路径。
 
 ## 版权
 

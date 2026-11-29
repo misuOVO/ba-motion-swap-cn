@@ -45,7 +45,7 @@ body {
 }
 button, input, select { font: inherit; color: inherit; }
 
-#app { display: flex; height: 100dvh; }
+#app { display: flex; height: 100vh; height: 100dvh; }
 
 /* sidebar */
 #sidebar {
@@ -335,3 +335,24 @@ kbd {
   margin: 2px 0 0; padding-top: 8px; border-top: 1px solid var(--line);
   font-size: 11px; color: var(--muted); line-height: 1.35;
 }
+
+/* ---------- 手机（浏览器 / WebView）：别被状态栏和手势条盖住 ---------- */
+@media (max-width: 720px) {
+  #sidebar { padding-top: calc(12px + env(safe-area-inset-top, 0px)); }
+  #open-side { top: calc(12px + env(safe-area-inset-top, 0px)); }
+  #stage { padding-bottom: env(safe-area-inset-bottom, 0px); }
+  #controls {
+    bottom: calc(8px + env(safe-area-inset-bottom, 0px));
+    max-height: min(48dvh, 360px);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    -webkit-overflow-scrolling: touch;
+  }
+  .show-controls { bottom: calc(14px + env(safe-area-inset-bottom, 0px)); }
+  #mx-panel { max-height: calc(100% - 210px); }
+  /* 触摸设备上加大点按区域 */
+  .btn, .btn.small { padding-top: 6px; padding-bottom: 6px; }
+  .icon-btn { padding: 7px; }
+  #list button.item { padding: 7px 6px; }
+}
+

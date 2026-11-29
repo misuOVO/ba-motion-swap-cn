@@ -317,6 +317,23 @@ async function run(mode) {
 
 const fmtSize = (b) => (b > 1048576 ? `${(b / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(b / 1024))} KB`);
 function download(blob, name) {
+  // 手机端（Android）：blob: URL 在 WebView 里存不下来，
+  // 直接把字节 POST 给内置服务，由它写进系统"下载"目录。
+  if (window.BAHost && window.BAHost.platform) {
+    fetch(`/__save?name=${encodeURIComponent(name)}`, { method: "POST", body: blob })
+      .then((r) => r.json())
+      .then((j) => {
+        if (!j || !j.ok) {
+          window.BAHost.toast("保存失败");
+          return;
+        }
+        // 有原生弹窗就走弹窗（可一键打开文件夹），没有就退回 toast
+        if (window.BAHost.showSaved) window.BAHost.showSaved(j.path);
+        else window.BAHost.toast(`已保存到 ${j.path}`);
+      })
+      .catch((e) => window.BAHost.toast(`保存失败：${e.message}`));
+    return;
+  }
   const a = document.createElement("a");
   a.href = URL.createObjectURL(blob);
   a.download = name;

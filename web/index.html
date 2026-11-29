@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Blue Archive Model Viewer</title>
 <meta name="description" content="Browse Blue Archive student models and animations in your browser.">
 <script>try { const t = localStorage.getItem("ba-viewer-theme"); if (t === "light" || t === "dark") document.documentElement.dataset.theme = t; } catch {}</script>
@@ -46,6 +46,8 @@
         <span id="dir-label" class="dir-label" data-i18n-skip title="Open this folder">Downloads</span>
       </div>
       <button id="clear-all" class="btn subtle">Clear downloads</button>
+      <button id="get-models" class="btn subtle" data-i18n-skip hidden></button>
+      <button id="export-prefs" class="btn subtle" data-i18n-skip hidden>导出后…</button>
     </footer>
   </aside>
 

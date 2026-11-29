@@ -16,7 +16,8 @@ const CACHE_NAME = "ba-models-v1";
 
 // 桌面版（exe 内嵌）：模型就在本机 models\ 里，再往 Cache Storage 存一份纯属浪费
 // 空间（最多会翻倍到 3 GB）。所以宿主模式直接不缓存。
-const HOSTED = !!window.chrome?.webview;
+// Windows 用 chrome.webview，Android 用注入的 BAHost。
+const HOSTED = !!(window.chrome?.webview || window.BAHost);
 
 const $ = (id) => document.getElementById(id);
 const fmtMB = (b) => `${(b / 1048576).toFixed(b < 10485760 ? 1 : 0)} MB`;
@@ -1822,6 +1823,52 @@ $("clear-all").addEventListener("click", async () => {
     });
     wv.postMessage("get-export-dir");
   });
+})();
+
+// ---------- 手机端：模型没下完时给一个重新下载的入口 ----------
+(() => {
+  const btn = $("get-models");
+  if (!btn || !window.BAHost || !window.BAHost.downloadModels) return;
+
+  const sync = () => {
+    let missing = 0;
+    try { missing = window.BAHost.missingModels() | 0; } catch { missing = 0; }
+    if (missing > 0) {
+      btn.textContent = `下载模型（还差 ${missing} 个）`;
+      btn.hidden = false;
+    } else {
+      btn.hidden = true;
+    }
+  };
+
+  sync();
+  btn.addEventListener("click", () => {
+    try { window.BAHost.downloadModels(); } catch {}
+  });
+
+  // 下载页下完回来会派发这个事件，顺手把按钮收掉
+  window.addEventListener("ba-models-ready", sync);
+})();
+
+// ---------- 手机端：导出后做什么（每次询问 / 自动打开 / 不跳转） ----------
+(() => {
+  const btn = $("export-prefs");
+  if (!btn || !window.BAHost || !window.BAHost.openExportSettings) return;
+  btn.hidden = false;
+
+  const LABELS = { ask: "每次询问", folder: "自动打开文件夹", file: "自动打开文件", none: "不跳转" };
+  const sync = () => {
+    let act = "ask";
+    try { act = String(window.BAHost.exportAction() || "ask"); } catch { act = "ask"; }
+    btn.textContent = `导出后：${LABELS[act] || LABELS.ask}`;
+  };
+
+  sync();
+  btn.addEventListener("click", () => {
+    try { window.BAHost.openExportSettings(); } catch {}
+    setTimeout(sync, 900);
+  });
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) sync(); });
 })();
 
 // ---------- deep links ----------

@@ -27,3 +27,18 @@ pack/*.7z.*
 pack/*.z*
 pack/*.rar
 
+# Android：构建产物、本地 SDK 路径、同步进 assets 的 web 副本
+android/local.properties
+android/.gradle/
+android/build/
+android/app/build/
+android/app/src/main/assets/web/
+*.apk
+*.aab
+*.jks
+*.keystore
+
+
+# Android：签名凭据（含明文密码，绝不入库）、交付目录
+android/keystore.properties
+dist-android/
